@@ -66,6 +66,11 @@ structure Module where
   Tactics declared in this module.
   -/
   tactics : Array (TacticInfo MarkdownDocstring)
+  /--
+  The pretty-printed signature of each constant that the module's rendered code refers to, shown
+  when hovering over a reference to it.
+  -/
+  constSignatures : Std.HashMap Name String := {}
   deriving Inhabited
 
 /--
@@ -175,7 +180,7 @@ def getAllModuleDocs (relevantModules : Array Name) : MetaM (Std.HashMap Name Mo
     let moduleData := env.header.moduleData[modIdx]!
     let imports := moduleData.imports.map Import.module
     let tactics ← collectTactics module env
-    res := res.insert module <| Module.mk module modDocs imports tactics
+    res := res.insert module { name := module, members := modDocs, imports, tactics }
   return res
 
 def mkOptions : IO DocGenOptions := do
@@ -190,6 +195,49 @@ private def mkName2ModIdx (env : Environment) : Std.HashMap Name ModuleIdx := Id
     for n in env.header.moduleData[idx].constNames do
       m := m.insertIfNew n idx
   return m
+
+/-- The code of a declaration: its type, arguments, equations, constructors, fields and parents. -/
+def DocInfo.renderedCode (info : DocInfo) : Array RenderedCode :=
+  let ofInfo (i : Info) : Array RenderedCode := #[i.type] ++ i.args.map (·.binder)
+  match info with
+  | .definitionInfo i => ofInfo i.toInfo ++ i.equations.getD #[]
+  | .instanceInfo i => ofInfo i.toInfo ++ i.equations.getD #[]
+  | .inductiveInfo i | .classInductiveInfo i =>
+    ofInfo i.toInfo ++ i.ctors.toArray.flatMap ofInfo
+  | .structureInfo i | .classInfo i =>
+    ofInfo i.toInfo ++ i.fieldInfo.flatMap (ofInfo ·.toInfo) ++ i.parents.map (·.type) ++
+      #[i.ctor.type]
+  | info => ofInfo info.toInfo
+
+/-- The pretty-printed signature of a constant, or the empty string if it can't be printed. -/
+def constSignature (name : Name) : MetaM String :=
+  tryCatchRuntimeEx (return (← PrettyPrinter.ppSignature name).fmt.pretty) fun _ => return ""
+
+/--
+Records in each module the signatures of the constants its rendered code refers to. Signatures are
+computed once per constant.
+-/
+def addConstSignatures (modules : Std.HashMap Name Module) : MetaM (Std.HashMap Name Module) := do
+  let mut cache : Std.HashMap Name String := {}
+  let mut res := modules
+  for (moduleName, module) in modules do
+    let mut names : Std.HashSet Name := {}
+    for member in module.members do
+      if let .docInfo info := member then
+        for code in info.renderedCode do
+          names := code.constNames names
+    let mut sigs : Std.HashMap Name String := {}
+    for name in names do
+      let sig ← match cache[name]? with
+        | some sig => pure sig
+        | none => do
+          let sig ← constSignature name
+          cache := cache.insert name sig
+          pure sig
+      unless sig.isEmpty do
+        sigs := sigs.insert name sig
+    res := res.insert moduleName { module with constSignatures := sigs }
+  return res
 
 /--
 Run the doc-gen analysis on all modules that are loaded into the `Environment`
@@ -244,6 +292,8 @@ def process (task : AnalyzeTask) : MetaM AnalyzerResult := do
   -- TODO: This could probably be faster if we did sorted insert above instead
   for (moduleName, module) in res.toArray do
     res := res.insert moduleName {module with members := module.members.qsort ModuleMember.order}
+
+  res ← addConstSignatures res
 
   return {
     name2ModIdx := mkName2ModIdx env,

@@ -115,6 +115,7 @@ private structure ReadStmts where
   loadAllTacticsStmt : SQLite.Stmt
   loadAllTacticTagsStmt : SQLite.Stmt
   getContainedNamesStmt : SQLite.Stmt
+  loadConstSignaturesStmt : SQLite.Stmt
 
 open Lean SQLite.Blob in
 private def ReadStmts.prepare (sqlite : SQLite) (values : DocstringValues) : IO ReadStmts := do
@@ -192,6 +193,8 @@ private def ReadStmts.prepare (sqlite : SQLite) (values : DocstringValues) : IO 
      WHERE p.module_name = ? AND p.render = 1 \
      AND (cr.start_line > pr.start_line OR (cr.start_line = pr.start_line AND cr.start_column >= pr.start_column)) \
      AND (cr.end_line < pr.end_line OR (cr.end_line = pr.end_line AND cr.end_column <= pr.end_column))"
+  let loadConstSignaturesStmt ← sqlite.prepare
+    "SELECT name, signature FROM module_const_signatures WHERE module_name = ?"
   pure {
     values, decodeLowered, loadArgsStmt, loadAttrsStmt, readMdDocstringStmt, readVersoDocstringStmt,
     loadDeclRangeStmt, loadEqnsStmt, loadInstanceArgsStmt, loadStructureParentsStmt,
@@ -202,7 +205,7 @@ private def ReadStmts.prepare (sqlite : SQLite) (values : DocstringValues) : IO 
     getModuleNamesStmt, getModuleSourceUrlsStmt, getModuleImportsStmt,
     buildNameInfoStmt, buildInternalNamesStmt,
     loadModuleMembersStmt, loadTacticsStmt, loadTacticTagsStmt,
-    loadAllTacticsStmt, loadAllTacticTagsStmt, getContainedNamesStmt
+    loadAllTacticsStmt, loadAllTacticTagsStmt, getContainedNamesStmt, loadConstSignaturesStmt
   }
 
 open Lean SQLite.Blob in
@@ -644,7 +647,13 @@ private def ReadStmts.loadModule (s : ReadStmts) (moduleName : Name) : IO Proces
     done s.loadTacticTagsStmt
     tactics := tactics.push { internalName, userName, tags, docString, definingModule := moduleName }
   done s.loadTacticsStmt
-  return { name := moduleName, members, imports, tactics }
+  s.loadConstSignaturesStmt.bind 1 modNameStr
+  let mut constSignatures : Std.HashMap Name String := {}
+  while (← s.loadConstSignaturesStmt.step) do
+    let name := (← s.loadConstSignaturesStmt.columnText 0).toName
+    constSignatures := constSignatures.insert name (← s.loadConstSignaturesStmt.columnText 1)
+  done s.loadConstSignaturesStmt
+  return { name := moduleName, members, imports, tactics, constSignatures }
 
 open Lean in
 private def ReadStmts.loadAllTactics (s : ReadStmts) : IO (Array (Process.TacticInfo Process.MarkdownDocstring)) := withDbContext "read:all_tactics" do

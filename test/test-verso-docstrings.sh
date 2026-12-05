@@ -66,6 +66,9 @@ Section text.
 Subsection text.
 -/
 def documented : Nat := helper + 1
+
+/-- Adds a number to itself. -/
+def twice (n : Nat) : Nat := n + n
 EOF
 
 export LEAN_ABORT_ON_PANIC=1
@@ -134,10 +137,18 @@ check_contains "$MARKDOWN" \
   '<em>emphasized</em>' \
   '<h1 id="Using-helper-here" class="markdown-heading">' \
   '<h2 id="A-subsection" class="markdown-heading">'
-# Exact links and hover titles only come from native rendering.
+# Exact links and hover titles in docstrings only come from native rendering.
 check_absent "$MARKDOWN" \
-  'title="helper : Nat"' \
+  '<code><a href="./VersoDoc.html#helper" title="helper : Nat">helper</a></code>' \
   'tactics.html#Lean.Parser.Tactic.simp'
+
+# Signatures and equations show each constant's signature and each variable's type on hover, in
+# either mode.
+for page in "$NATIVE" "$MARKDOWN"; do
+  check_contains "$page" \
+    '<li class="equation"><a href="./VersoDoc.html#documented" title="documented : Nat">documented</a>' \
+    '<span class="fn">(<span class="fn" title="Nat">n</span> : <a href="./Init/Prelude.html#Nat" title="Nat : Type">Nat</a>)</span>'
+done
 
 if [ "$FAIL" -eq 1 ]; then
   echo "--- native HTML for documented ---"

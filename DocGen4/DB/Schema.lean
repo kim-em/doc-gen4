@@ -218,6 +218,15 @@ CREATE TABLE IF NOT EXISTS declaration_verso_docstrings_lowered (
   FOREIGN KEY (module_name) REFERENCES modules(name) ON DELETE CASCADE
 );
 
+-- The signatures of the constants that a module's rendered code refers to, for hovers
+CREATE TABLE IF NOT EXISTS module_const_signatures (
+  module_name TEXT NOT NULL,
+  name TEXT NOT NULL,
+  signature TEXT NOT NULL,
+  PRIMARY KEY (module_name, name),
+  FOREIGN KEY (module_name) REFERENCES modules(name) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS name_info (
   module_name TEXT NOT NULL,
   position INTEGER NOT NULL,

@@ -199,6 +199,12 @@ def getSourceUrl (module : Name) (range : Option DeclarationRange): HtmlM String
 def getDeclarationDecorator : HtmlM DeclarationDecoratorFn := do return (← read).declarationDecorator
 def getVersoRenderMode : HtmlM VersoRenderMode := do return (← read).versoRenderMode
 
+/-- The signature of a constant, if the module being rendered recorded it. -/
+def constSignature? (name : Name) : HtmlM (Option String) := do
+  let some modName := (← readThe SiteBaseContext).currentName | return none
+  let some module := (← getResult).moduleInfo[modName]? | return none
+  return module.constSignatures[name]?
+
 /--
 If a template is meant to be extended because it for example only provides the
 header but no real content this is the way to fill the template with content.
@@ -441,7 +447,8 @@ Returns `(hasAnchor, html)` where `hasAnchor` indicates if the result contains a
 tracked to avoid creating nested anchors (which is invalid HTML).
 
 For `.const name` tags, the link target is found by `constNameToLink?`. If there is none, the code is
-wrapped in `<span class="fn">` with no link.
+wrapped in `<span class="fn">` with no link. The constant's signature, if the current module recorded
+it, becomes the hover text. A `.var` is wrapped in `<span class="fn">` with its type as hover text.
 -/
 partial def renderedCodeToHtmlAux (code : RenderedCode) : HtmlM (Bool × Array Html) := do
   match code with
@@ -454,12 +461,14 @@ partial def renderedCodeToHtmlAux (code : RenderedCode) : HtmlM (Bool × Array H
     let (innerHasAnchor, innerHtml) ← renderedCodeToHtmlAux inner
     match tag with
     | .const name =>
+      let sig? ← constSignature? name
       match ← constNameToLink? name with
       | some link =>
         if innerHasAnchor then
           return (true, innerHtml)
         else
-          return (true, #[html%{<a href={link}>{innerHtml}</a>}])
+          let attrs := #[("href", link)] ++ (sig?.map ("title", ·)).toArray
+          return (true, #[Html.element "a" attrs innerHtml])
       | none => return (innerHasAnchor, fn innerHtml)
     | .sort _ =>
       let link := s!"{← getRoot}foundational_types.html"
@@ -475,6 +484,9 @@ partial def renderedCodeToHtmlAux (code : RenderedCode) : HtmlM (Bool × Array H
     | .keyword => return (innerHasAnchor, innerHtml)
     | .string => return (innerHasAnchor, innerHtml)
     | .otherExpr => return (innerHasAnchor, fn innerHtml)
+    | .var type =>
+      if type.isEmpty then return (innerHasAnchor, fn innerHtml)
+      return (innerHasAnchor, #[Html.element "span" #[("class", "fn"), ("title", type)] innerHtml])
 where
   fn (html : Array Html) : Array Html := #[html%{<span class="fn">{html}</span>}]
 
@@ -490,7 +502,7 @@ information about what the identifiers mean, into an HTML object that links
 to as much information as possible.
 -/
 def infoFormatToHtml (i : CodeWithInfos) : HtmlM (Array Html) :=
-  renderedCodeToHtml (renderTagged i)
+  renderedCodeToHtml (renderTaggedWith (m := Id) (fun _ _ _ => "") i)
 
 def baseHtmlHeadDeclarations : BaseHtmlM (Array Html) := do
   return #[

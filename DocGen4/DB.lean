@@ -61,6 +61,8 @@ structure WriteDB where
   deleteModule (modName : String) : IO Unit
   saveModule (modName : String) (sourceUrl? : Option String) : IO Unit
   saveImport (modName : String) (imported : Lean.Name) : IO Unit
+  /-- Save the signature of a constant that the module's rendered code refers to -/
+  saveConstSignature (modName : String) (name : Lean.Name) (signature : String) : IO Unit
   saveMarkdownDocstring (modName : String) (position : Int64) (text : String) : IO Unit
   saveModuleDoc (modName : String) (position : Int64) (text : String) : IO Unit
   saveVersoDocstring (modName : String) (position : Int64) (text : Lean.VersoDocString) : IO Unit
@@ -136,6 +138,7 @@ private structure WriteStmts where
   deleteModuleStmt : SQLite.Stmt
   saveModuleStmt : SQLite.Stmt
   saveImportStmt : SQLite.Stmt
+  saveConstSignatureStmt : SQLite.Stmt
   saveMarkdownDocstringStmt : SQLite.Stmt
   saveModuleDocStmt : SQLite.Stmt
   saveVersoDocstringStmt : SQLite.Stmt
@@ -170,6 +173,7 @@ private def WriteStmts.prepare (sqlite : SQLite) (values : DocstringValues) : IO
     saveModuleStmt := ← sqlite.prepare "INSERT INTO modules (name, source_url) VALUES (?, ?)"
     -- INSERT OR IGNORE because the module system often results in multiple imports of the same module
     saveImportStmt := ← sqlite.prepare "INSERT OR IGNORE INTO module_imports (importer, imported) VALUES (?, ?)"
+    saveConstSignatureStmt := ← sqlite.prepare "INSERT INTO module_const_signatures (module_name, name, signature) VALUES (?, ?, ?)"
     saveMarkdownDocstringStmt := ← sqlite.prepare "INSERT INTO declaration_markdown_docstrings (module_name, position, text) VALUES (?, ?, ?)"
     saveModuleDocStmt := ← sqlite.prepare "INSERT INTO module_docs_markdown (module_name, position, text) VALUES (?, ?, ?)"
     saveVersoDocstringStmt := ← sqlite.prepare "INSERT INTO declaration_verso_docstrings (module_name, position, content) VALUES (?, ?, ?)"
@@ -212,6 +216,12 @@ private def WriteStmts.saveImport (s : WriteStmts) (modName : String) (imported 
   s.saveImportStmt.bind 1 modName
   s.saveImportStmt.bind 2 imported.toString
   run s.saveImportStmt
+
+private def WriteStmts.saveConstSignature (s : WriteStmts) (modName : String) (name : Lean.Name) (signature : String) : IO Unit := withDbContext "write:insert:module_const_signatures" do
+  s.saveConstSignatureStmt.bind 1 modName
+  s.saveConstSignatureStmt.bind 2 name.toString
+  s.saveConstSignatureStmt.bind 3 signature
+  run s.saveConstSignatureStmt
 
 private def WriteStmts.saveMarkdownDocstring (s : WriteStmts) (modName : String) (position : Int64) (text : String) : IO Unit := withDbContext "write:insert:declaration_markdown_docstrings" do
   s.saveMarkdownDocstringStmt.bind 1 modName
@@ -427,6 +437,7 @@ def ensureWriteDb (values : DocstringValues) (dbFile : System.FilePath) : IO Wri
     deleteModule modName := writeMutex.atomically do (← get).deleteModule modName
     saveModule modName sourceUrl? := writeMutex.atomically do (← get).saveModule modName sourceUrl?
     saveImport modName imported := writeMutex.atomically do (← get).saveImport modName imported
+    saveConstSignature modName name signature := writeMutex.atomically do (← get).saveConstSignature modName name signature
     saveMarkdownDocstring modName position text := writeMutex.atomically do (← get).saveMarkdownDocstring modName position text
     saveModuleDoc modName position text := writeMutex.atomically do (← get).saveModuleDoc modName position text
     saveVersoDocstring modName position text := writeMutex.atomically do (← get).saveVersoDocstring modName position text
@@ -533,6 +544,8 @@ def updateModuleDb (values : DocstringValues)
           db.saveModule modNameStr sourceUrl?
           for imported in modInfo.imports do
             db.saveImport modNameStr imported
+          for (name, signature) in modInfo.constSignatures do
+            db.saveConstSignature modNameStr name signature
           -- Position counter: each item gets a unique sequential position within the module.
           -- Constructors and structure metadata consume positions between their parent and the
           -- next top-level member. See “Module Item Positions” in the module docstring.
