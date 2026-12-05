@@ -142,12 +142,29 @@ check_absent "$MARKDOWN" \
   '<code><a href="./VersoDoc.html#helper" title="helper : Nat">helper</a></code>' \
   'tactics.html#Lean.Parser.Tactic.simp'
 
-# Signatures and equations show each constant's signature and each variable's type on hover, in
-# either mode.
+# Signatures and equations show each variable's type on hover, and link each constant to its entry
+# in the page's signature table, in either mode.
 for page in "$NATIVE" "$MARKDOWN"; do
   check_contains "$page" \
-    '<li class="equation"><a href="./VersoDoc.html#documented" title="documented : Nat">documented</a>' \
-    '<span class="fn">(<span class="fn" title="Nat">n</span> : <a href="./Init/Prelude.html#Nat" title="Nat : Type">Nat</a>)</span>'
+    '<span class="fn">(<span class="fn" title="Nat">n</span> : <a href="./Init/Prelude.html#Nat" data-sig=' \
+    '<script type="application/json" id="signature-table">' \
+    'signatures.js'
+  if python3 - "$page" <<'PY'
+import json, re, sys
+page = open(sys.argv[1]).read()
+table = json.loads(re.search(r'<script type="application/json" id="signature-table">(.*?)</script>', page).group(1))
+def sig(href):
+    return table[int(re.search(r'<a href="' + re.escape(href) + r'" data-sig="(\d+)"', page).group(1))]
+assert sig("./VersoDoc.html#documented") == "documented : Nat", sig("./VersoDoc.html#documented")
+assert sig("./Init/Prelude.html#Nat") == "Nat : Type", sig("./Init/Prelude.html#Nat")
+assert len(table) == len(set(table)), "a signature appears twice in the table"
+PY
+  then
+    echo "OK: $page signature table resolves documented and Nat"
+  else
+    echo "FAIL: $page signature table does not resolve documented and Nat"
+    FAIL=1
+  fi
 done
 
 if [ "$FAIL" -eq 1 ]; then

@@ -92,6 +92,12 @@ structure SiteBaseContext where
   previous behaviour.
   -/
   localModuleRoots : Array Name := #[]
+  /--
+  The position of each constant in the signature table of the module page being rendered. Links to a
+  constant in the table carry its position in a `data-sig` attribute, and `signatures.js` shows the
+  signature on hover.
+  -/
+  signatureIndex : Std.HashMap Name Nat := {}
 
 /--
 Declaration decorator function type: given a module name, declaration name, and declaration kind,
@@ -199,11 +205,9 @@ def getSourceUrl (module : Name) (range : Option DeclarationRange): HtmlM String
 def getDeclarationDecorator : HtmlM DeclarationDecoratorFn := do return (← read).declarationDecorator
 def getVersoRenderMode : HtmlM VersoRenderMode := do return (← read).versoRenderMode
 
-/-- The signature of a constant, if the module being rendered recorded it. -/
-def constSignature? (name : Name) : HtmlM (Option String) := do
-  let some modName := (← readThe SiteBaseContext).currentName | return none
-  let some module := (← getResult).moduleInfo[modName]? | return none
-  return module.constSignatures[name]?
+/-- The position of a constant in the signature table of the module page being rendered. -/
+def constSignatureIndex? (name : Name) : HtmlM (Option Nat) := do
+  return (← readThe SiteBaseContext).signatureIndex[name]?
 
 /--
 If a template is meant to be extended because it for example only provides the
@@ -305,6 +309,7 @@ are used in documentation generation, notably JS and CSS ones.
   def navJs : String := include_str "../../static/nav.js"
   def expandNavJs : String := include_str "../../static/expand-nav.js"
   def howAboutJs : String := include_str "../../static/how-about.js"
+  def signaturesJs : String := include_str "../../static/signatures.js"
   def searchJs : String := include_str "../../static/search.js"
   def instancesJs : String := include_str "../../static/instances.js"
   def importedByJs : String := include_str "../../static/importedBy.js"
@@ -447,8 +452,8 @@ Returns `(hasAnchor, html)` where `hasAnchor` indicates if the result contains a
 tracked to avoid creating nested anchors (which is invalid HTML).
 
 For `.const name` tags, the link target is found by `constNameToLink?`. If there is none, the code is
-wrapped in `<span class="fn">` with no link. The constant's signature, if the current module recorded
-it, becomes the hover text. A `.var` is wrapped in `<span class="fn">` with its type as hover text.
+wrapped in `<span class="fn">` with no link. If the constant is in the page's signature table, the
+link carries its position there in `data-sig`, and `signatures.js` shows the signature on hover. A `.var` is wrapped in `<span class="fn">` with its type as hover text.
 -/
 partial def renderedCodeToHtmlAux (code : RenderedCode) : HtmlM (Bool × Array Html) := do
   match code with
@@ -461,13 +466,13 @@ partial def renderedCodeToHtmlAux (code : RenderedCode) : HtmlM (Bool × Array H
     let (innerHasAnchor, innerHtml) ← renderedCodeToHtmlAux inner
     match tag with
     | .const name =>
-      let sig? ← constSignature? name
+      let sig? ← constSignatureIndex? name
       match ← constNameToLink? name with
       | some link =>
         if innerHasAnchor then
           return (true, innerHtml)
         else
-          let attrs := #[("href", link)] ++ (sig?.map ("title", ·)).toArray
+          let attrs := #[("href", link)] ++ (sig?.map (("data-sig", toString ·))).toArray
           return (true, #[Html.element "a" attrs innerHtml])
       | none => return (innerHasAnchor, fn innerHtml)
     | .sort _ =>

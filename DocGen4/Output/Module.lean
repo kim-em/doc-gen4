@@ -182,15 +182,28 @@ def internalNav (members : Array Name) (moduleName : Name) : HtmlM Html := do
   }
 
 /--
+The signature table of a module page, as JSON in a `<script>` element. `<` is escaped so that no
+signature can end the element early.
+-/
+def signatureTableHtml (sigs : Array String) : Html :=
+  let json := (toJson sigs).compress.replace "<" "\\u003c"
+  .element "script" #[("type", "application/json"), ("id", "signature-table")] #[Html.raw json]
+
+/--
 The main entry point to rendering the HTML for an entire module.
 -/
-def moduleToHtml (module : Process.Module) : HtmlM Html := withTheReader SiteBaseContext (setCurrentName module.name) do
+def moduleToHtml (module : Process.Module) : HtmlM Html := do
+  -- Each signature appears once per page, in a table that links refer to by position.
+  let table := module.constSignatures.toArray.qsort (·.1.cmp ·.1 == .lt)
+  let index := table.foldl (init := (∅ : Std.HashMap Name Nat)) fun idx (n, _) => idx.insert n idx.size
+  withTheReader SiteBaseContext (fun ctx => { setCurrentName module.name ctx with signatureIndex := index }) do
   let relevantMembers := module.members.filter Process.ModuleMember.shouldRender
   let memberDocs ← relevantMembers.mapM (moduleMemberToHtml module.name)
   let memberNames := filterDocInfo relevantMembers.iter |>.map DocInfo.getName |>.toArray
   templateLiftExtends (baseHtmlGenerator module.name.toString) <| pure #[
     ← internalNav memberNames module.name,
-    .element "main" #[] memberDocs
+    .element "main" #[] memberDocs,
+    signatureTableHtml (table.map (·.2))
   ]
 
 end Output

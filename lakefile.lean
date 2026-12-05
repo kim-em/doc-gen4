@@ -418,6 +418,7 @@ def generateHtmlDocs (markerName : String) (rootMods : Array Module) (descriptio
     basePath / "jump-src.js",
     basePath / "expand-nav.js",
     basePath / "how-about.js",
+    basePath / "signatures.js",
     basePath / "search.js",
     basePath / "mathjax-config.js",
     basePath / "instances.js",
