@@ -857,3 +857,15 @@ li > p:first-child {
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
     pointer-events: none;
 }
+
+/* Tables from TauCeti's `table` docstring code block. */
+.doc-table {
+    border-collapse: collapse;
+    margin: 1em 0;
+}
+.doc-table th, .doc-table td {
+    padding: 0.2em 0.7em;
+}
+.doc-table thead th {
+    border-bottom: 1px solid currentColor;
+}
