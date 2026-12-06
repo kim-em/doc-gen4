@@ -50,6 +50,24 @@ end Mathlib.VersoRoles
 @[doc_role]
 def cite (key : StrLit) (xs : TSyntaxArray `Lean.Doc.Parser.inline) : DocM (Inline ElabInline) := do
   return .other (.custom (.mk (Mathlib.VersoRoles.Citation.mk key.getString))) (← xs.mapM elabInline)
+
+-- A stand-in for TauCeti's `table` code block, whose payload doc-gen4 recognises by its type name,
+-- `TauCeti.DocTable`. The content is one bullet list per row with one item per cell; this stand-in
+-- keeps each cell as plain text and skips the delimiter row.
+namespace TauCeti
+structure DocTable where
+  alignments : Array String
+deriving TypeName
+end TauCeti
+
+@[doc_code_block]
+def table (code : VersoCodeBlock) : DocM (Block ElabInline ElabBlock) := do
+  let lines := (code.getVersoCodeBlock.splitOn "\n").filter (!·.trimAscii.isEmpty)
+  let cellsOf (line : String) : List String :=
+    ((line.trimAscii.copy.drop 1).dropEnd 1).copy.splitOn "|" |>.map (·.trimAscii.copy)
+  let rows := (lines.take 1 ++ lines.drop 2).map cellsOf
+  let content := rows.toArray.map fun row => .ul (row.toArray.map fun c => ⟨#[.para #[.text c]]⟩)
+  return .other (.custom (.mk (TauCeti.DocTable.mk #["left", ""]))) content
 EOF
 
 mkdir -p "$TEST_DIR/docs"
@@ -78,6 +96,12 @@ A reference to {name}`helper`, one with a different spelling {name (full := Nat.
 
 * first item
 * second item
+
+```table
+| key | value |
+|:--|---|
+| one | two |
+```
 
 3. third
 4. fourth
@@ -149,6 +173,7 @@ check_contains "$NATIVE" \
   '<a href="./references.html#ref_tate1975" title="John Tate.' \
   'id="_backref_0">Tate'"'"'s algorithm</a>' \
   '<ul><li><p>first item</p></li><li><p>second item</p></li></ul>' \
+  '<table class="doc-table"><thead><tr><th style="text-align: left">key</th><th>value</th></tr></thead><tbody><tr><td style="text-align: left">one</td><td>two</td></tr></tbody></table>' \
   '<ol start="3"><li><p>third</p></li>' \
   '<pre><code>example : <a href="./VersoDoc.html#helper" title="helper : Nat">helper</a> = <span title="Nat">1</span> := <a href="./Init/Prelude.html#rfl" title="rfl.{u} {α : Sort u} {a : α} : a = a">rfl</a>' \
   '<h1 id="Using-helper-here" class="markdown-heading">Using <code><a href="./VersoDoc.html#helper">helper</a></code> here <a class="hover-link" href="#Using-helper-here">#</a></h1>' \

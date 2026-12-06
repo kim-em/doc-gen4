@@ -88,6 +88,11 @@ inductive DocBlock where
   | codeLang (language : String)
   /-- Generic styling: the fallback content is wrapped in a `<div>` with this CSS class. -/
   | classed (cssClass : String)
+  /--
+  A table with the given column alignments (`"left"`, `"center"`, `"right"` or `""`). The fallback
+  content has one `Doc.Block.ul` per row, the first being the header, with one item per cell.
+  -/
+  | table (alignments : Array String)
   /-- An element that could not be lowered. Only its fallback content is rendered. -/
   | unknown (typeName : Name)
 deriving Inhabited, BEq, Repr, ToBinary, FromBinary

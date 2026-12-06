@@ -179,6 +179,26 @@ def setOptionBlock : BlockLowering := fun val content => do
   let some d := val.get? Data.SetOption | return none
   wrapB (.highlighted (lowerDocCode d.term)) content
 
+/--
+The payload of TauCeti's `table` code block (`TauCeti.DocTable` in TauCeti's `scripts/DocRoles.lean`),
+which has the same layout. Its content is one bullet list per row, the header row first, with one
+item per cell.
+-/
+structure TauCetiTable where
+  alignments : Array String
+
+private unsafe def tauCetiTableTypeNameImpl : TypeName TauCetiTable :=
+  TypeName.mk _ `TauCeti.DocTable
+
+@[implemented_by tauCetiTableTypeNameImpl]
+private opaque tauCetiTableTypeName : TypeName TauCetiTable
+
+instance : TypeName TauCetiTable := tauCetiTableTypeName
+
+def tauCetiTable : BlockLowering := fun val content => do
+  let some t := val.get? TauCetiTable | return none
+  pure (some #[.other (.table t.alignments) content])
+
 end Builtin
 
 /-- The built-in inline lowerings, keyed by the element's type name. -/
@@ -204,7 +224,8 @@ def builtinInlineLowerings : NameMap InlineLowering :=
 def builtinBlockLowerings : NameMap BlockLowering :=
   [ (``Data.LeanBlock, Builtin.leanBlock),
     (``Data.LeanTerm, Builtin.leanTermBlock),
-    (``Data.SetOption, Builtin.setOptionBlock)
+    (``Data.SetOption, Builtin.setOptionBlock),
+    (`TauCeti.DocTable, Builtin.tauCetiTable)
   ].foldl (init := {}) fun m (n, h) => m.insert n h
 
 /-- The lowering handlers in use. -/

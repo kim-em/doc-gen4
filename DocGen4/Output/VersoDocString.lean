@@ -206,6 +206,26 @@ partial def blockToHtml (funName : String) : Doc.Block DocInline DocBlock → Ve
     return #[elem "pre" #[Html.element "code" #[("class", s!"language-{lang}")] #[Html.text text]]]
   | .other (.classed cssClass) content => do
     return #[Html.element "div" #[("class", cssClass)] (← blocksToHtml funName content)]
+  | .other (.table alignments) rows => do
+    let cell (tag : String) (col : Nat) (blocks : Array (Doc.Block DocInline DocBlock)) := do
+      -- A cell holding a single paragraph is rendered without the `<p>`.
+      let inner ← match blocks with
+        | #[.para xs] => inlinesToHtml funName false (trimInlinesStart (trimInlinesEnd xs))
+        | _ => blocksToHtml funName blocks
+      let align := alignments.getD col ""
+      let attrs := if align.isEmpty then #[] else #[("style", s!"text-align: {align}")]
+      return Html.element tag attrs inner
+    let row (tag : String) : Doc.Block DocInline DocBlock → VersoM Html
+      | .ul items => do
+        let mut cells := #[]
+        for h : i in [0:items.size] do
+          cells := cells.push (← cell tag i items[i].contents)
+        return elem "tr" cells
+      | b => return elem "tr" #[elem tag (← blockToHtml funName b)]
+    let some header := rows[0]? | return #[]
+    let thead := elem "thead" #[← row "th" header]
+    let tbody := elem "tbody" (← (rows.extract 1).mapM (row "td"))
+    return #[Html.element "table" #[("class", "doc-table")] #[thead, tbody]]
   | .other (.unknown _) content => blocksToHtml funName content
 
 /-- Renders an array of blocks. -/
