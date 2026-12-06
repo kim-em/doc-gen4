@@ -839,3 +839,15 @@ a:hover {
 li > p:first-child {
   display: inline;
 }
+
+/* Tables from TauCeti's `table` docstring code block. */
+.doc-table {
+    border-collapse: collapse;
+    margin: 1em 0;
+}
+.doc-table th, .doc-table td {
+    padding: 0.2em 0.7em;
+}
+.doc-table thead th {
+    border-bottom: 1px solid currentColor;
+}
